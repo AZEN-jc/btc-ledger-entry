@@ -38,9 +38,14 @@ Per asset, on each candle close:
 7. **Room:** total alt exposure (filled positions + buys still waiting to
    fill) below 100% of holdings.
 
-When all hold, it buys **50% of total holdings** in that asset. One open
-position per asset at most, so the book holds at most two 50% positions
-(three assets, 100% cap).
+When all hold, it buys a **staged size** of total holdings in that asset:
+**50%** for the first position in a fresh book, **25%** for each additional
+position (positions still waiting to fill count, so two signals on the same
+step size 50/25/25). The point is breadth: with flat 50% sizing the book
+filled up on the first two signals and a third asset's rally leg was
+missed entirely — on the practice window SOL gained ~7% from step 230 to
+the close while the book sat full on RAY + ETH. One open position per asset
+at most, so the book holds at most three positions (50/25/25, 100% cap).
 
 ## Exit (any one triggers)
 
@@ -66,25 +71,31 @@ one step, the order was rejected and is dropped.
 
 ## Risk controls, in one line
 
-Big size (50%) but few trades, only on strong confirmed trends, with a
+Big size on the first position (50%), smaller (25%) on additional ones so
+all three assets can be held, only on strong confirmed trends, with a
 stop-loss and a trailing stop on every position, a long-trend filter that
 keeps it in cash through sustained slides, and no late-window entries.
 
 ## Practice-window results (Dec 1–4, 288 steps)
 
-Measured with a local re-implementation of the engine from the rules
-(BigInt, same floors, lockstep replay; the kit's own grader was not run):
+Measured with a lockstep replay harness built on the kit's own grader
+source (sim/btc-ledger/ledger.ts + dataset.ts, imported directly): the
+harness reproduces the kit baselines exactly (hold 1.0000, momentum
+0.6209), so the numbers above are the grader's arithmetic, not a
+re-implementation.
 
 | entry | score | final BTC | worst drawdown | trades |
 | --- | --- | --- | --- | --- |
-| this bot | **1.0580** | 1.0806 | 2.09% | 4 |
+| this bot | **1.0580** | 1.0813 | 2.15% | 5 |
 | momentum baseline (kit) | 0.6209 | 0.7880 | 21.20% | 440 |
 | hold (never trades) | 1.0000 | 1.0000 | 0% | 0 (ineligible) |
 
-The 4 practice trades: RAY buy at step 118, sold flat at 161; RAY buy at
-228 and ETH buy at 230, both held through the rally to the final
-liquidation. The first (choppy) half of the window cost ~1%, the rally half
-gained ~6%.
+The 5 practice trades: RAY buy at step 118, sold flat at 161; RAY buy at
+228, ETH buy at 230 and SOL buy at 230 (25% each for the two late signals,
+after the staged-sizing revision — the flat-50% version missed SOL and
+scored 1.0580 with final 1.0806, drawdown 2.09%, 4 trades), all three held
+through the rally to the final liquidation. The first (choppy) half of the
+window cost ~1%, the rally half gained ~6%.
 
 Stress test — the same window with prices inverted (a mirror-image down
 market): score **0.9867**, final 0.9947 BTC, drawdown 0.80%, 2 trades. The

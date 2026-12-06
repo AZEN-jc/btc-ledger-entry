@@ -10,9 +10,14 @@
 // Strategy (see STRATEGY.md for the full write-up): per asset, enter on a
 // confirmed uptrend — fast EMA above slow EMA, the 2-hour return above 1.9%,
 // AND the 16-hour return above -2% (the long filter keeps it out of sustained
-// downtrends). Size is 50% of total holdings per entry, at most 100% of
-// holdings in alts at once. Exit the whole position when the trend flips,
-// momentum fades hard, a 3% stop-loss trips, or a 5% trailing stop trips.
+// downtrends). Sizing is staged: the first position in a fresh book takes 50%
+// of total holdings, each additional position 25%, so a third asset's signal
+// can still be taken instead of the book filling up on the first two —
+// on the practice window the old flat 50% sizing missed SOL's whole late
+// rally (SOL gained ~7% from step 230 to the close while the book was full).
+// At most 100% of holdings in alts at once. Exit the whole position when the
+// trend flips, momentum fades hard, a 3% stop-loss trips, or a 5% trailing
+// stop trips.
 // Exits are always sell 100%, which re-syncs the tracked position to exactly
 // zero. No new buys in the last steps (a late buy cannot pay its fees).
 // An 8-step cooldown after each exit keeps it from re-entering the same chop.
@@ -41,6 +46,7 @@ const P = {
   STOP_PCT: 0.03,
   TRAIL_PCT: 0.05,
   BUY_PCT: 50,
+  ADD_BUY_PCT: 25,
   MAX_EXPOSURE_PCT: 100,
   COOLDOWN: 8,
   WARMUP: 64,
@@ -223,6 +229,16 @@ function decide(line: string): object {
   }
 
   // Not holding: enter on a confirmed uptrend.
+  // Staged sizing: the first position in a fresh book takes the full
+  // BUY_PCT; each additional position takes ADD_BUY_PCT, so a third
+  // asset's signal can still be taken instead of the book filling up on
+  // the first two. Positions counted include buys still waiting to fill,
+  // so two signals on the same step size correctly (50/25/25).
+  const heldCount = ASSETS.reduce((n, a) => {
+    const st = state.get(a);
+    return n + (st !== undefined && (st.qty > 0n || st.pending !== null) ? 1 : 0);
+  }, 0);
+  const sizePct = heldCount === 0 ? P.BUY_PCT : P.ADD_BUY_PCT;
   if (
     s.n > P.WARMUP &&
     trendUpStrong &&
@@ -232,7 +248,7 @@ function decide(line: string): object {
     stepIdx > s.cooldownUntil
   ) {
     const room = P.MAX_EXPOSURE_PCT - exposurePct();
-    let pct = Math.min(P.BUY_PCT, Math.floor(room));
+    let pct = Math.min(sizePct, Math.floor(room));
     if (pct < 20) return HOLD;
     if (pct > 100) pct = 100;
     const e = totalHoldings();
